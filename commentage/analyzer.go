@@ -28,6 +28,7 @@ var (
 	minCommentNumDaysBehind    float64
 	minCommentNumCommitsBehind int
 	skipGenerated              bool
+	uncommittedOnly            bool
 )
 
 func init() {
@@ -35,6 +36,7 @@ func init() {
 	Analyzer.Flags.BoolVar(&enableCommitInfo, "commit", false, `enable commit collection`)
 	Analyzer.Flags.BoolVar(&verbose, "verbose", false, `return diagnostics with more details`)
 	Analyzer.Flags.BoolVar(&skipGenerated, "skip-generated", true, `skip generated files`)
+	Analyzer.Flags.BoolVar(&uncommittedOnly, "uncommitted", false, `only report functions with uncommitted changes whose comment has none`)
 	Analyzer.Flags.Float64Var(&minCommentNumDaysBehind, "min-days-behind", 0, `comments are at least this number of days behind`)
 	Analyzer.Flags.IntVar(&minCommentNumCommitsBehind, "min-commits-behind", 0, `comments are at least this number of commits behind`)
 }
@@ -91,6 +93,25 @@ func run(pass *analysis.Pass) (_ interface{}, errf error) {
 		if docLineNumEnd >= functionLineNumStart {
 			err := fmt.Errorf("function '%s' (%d:%d) overlaps doc(%d:%d)", fn.Name, functionLineNumStart, functionLineNumEnd, docLineNumStart, docLineNumEnd)
 			errf = err
+			return
+		}
+
+		if uncommittedOnly {
+			functionChanged, err := gitStatsProvider.HasUncommitted(filename, functionLineNumStart, functionLineNumEnd)
+			if err != nil {
+				errf = err
+				return
+			}
+
+			docChanged, err := gitStatsProvider.HasUncommitted(filename, docLineNumStart, docLineNumEnd)
+			if err != nil {
+				errf = err
+				return
+			}
+
+			if functionChanged && !docChanged {
+				pass.Reportf(fn.Pos(), "%s changed but its doc comment did not: check the comment still holds", fn.Name.Name)
+			}
 			return
 		}
 
@@ -159,7 +180,7 @@ func run(pass *analysis.Pass) (_ interface{}, errf error) {
 			diagnosticsMessage = fnstat.String()
 		}
 
-		pass.Reportf(fn.Pos(), diagnosticsMessage)
+		pass.Reportf(fn.Pos(), "%s", diagnosticsMessage)
 	})
 
 	return nil, errf

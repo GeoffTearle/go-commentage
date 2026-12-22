@@ -31,7 +31,7 @@ func (s *ProcessGitProvider) processBlameFile(filename string) error {
 	cmd.Stdout = &stdout
 
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("can not execute command: %w", err)
+		return fmt.Errorf("can not execute command: %w: %s", err, stderr.String())
 	}
 
 	if stderr.Len() > 0 {
@@ -128,6 +128,24 @@ func (s *ProcessGitProvider) CommitForLine(filename string, line int) (string, e
 		return "", fmt.Errorf("line(%d) not found", line)
 	}
 	return commit, nil
+}
+
+// HasUncommitted reports whether any line in the range is not committed yet. A file git does not track, or one in no
+// repository, has no committed lines to compare with, so it reports none.
+func (s *ProcessGitProvider) HasUncommitted(filename string, lineStart, lineEnd int) (bool, error) {
+	for line := lineStart; line <= lineEnd; line++ {
+		commit, err := s.CommitForLine(filename, line)
+		if err != nil {
+			if strings.Contains(err.Error(), "no such path") || strings.Contains(err.Error(), "not a git repository") {
+				return false, nil
+			}
+			return false, err
+		}
+		if strings.Trim(commit, "0") == "" {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (s *ProcessGitProvider) LastUpdateForLine(filename string, line int) (lastUpdatedAt time.Time, err error) {
